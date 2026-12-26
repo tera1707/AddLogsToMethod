@@ -1,0 +1,46 @@
+<Project>
+	<PropertyGroup>
+		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver'">true</EnableMethodCallWeaver>
+	</PropertyGroup>
+
+	<Target Name="WeaveApplicationMethodLogs"
+			BeforeTargets="CoreCompile"
+			Condition="'$(DesignTimeBuild)' != 'true' and '$(EnableMethodCallWeaver)' == 'true' and '$(Configuration)' == 'Debug'">
+		<PropertyGroup>
+			<!-- Weaverの一時作業用フォルダを作成(ビルドされるPJのobjの中に出来るフォルダ。inputファイルの一覧、ログを挿入したソースファイルを保存する) -->
+			<_MethodCallWeaverRoot>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)MethodCallWeaver\</_MethodCallWeaverRoot>
+			<!-- Weaverプロジェクトのパス(これが↓でビルドされる) -->
+			<_MethodCallWeaverProject>$(MSBuildThisFileDirectory)BuildTools\MethodCallWeaver\MethodCallWeaver.csproj</_MethodCallWeaverProject>
+			<!-- Weaverプロジェクトをビルドして出来るツール.dllのパス -->
+			<_MethodCallWeaverTool>$(MSBuildThisFileDirectory)BuildTools\MethodCallWeaver\bin\MethodCallWeaver.dll</_MethodCallWeaverTool>
+		</PropertyGroup>
+
+		<MSBuild Projects="$(_MethodCallWeaverProject)"
+				 Targets="Restore;Build"
+				 Properties="Configuration=$(Configuration)" />
+
+		<ItemGroup>
+			<_MethodCallWeaverOriginalCompile Include="@(Compile)" />
+		</ItemGroup>
+
+    <!-- 一時フォルダを作成 -->  
+		<MakeDir Directories="$(_MethodCallWeaverRoot)" />
+
+    <!-- 一時フォルダの中に、ビルド対象ファイルの一覧を作成(Weaverが、ログを差し込んだcsファイルを作成するために使用) -->
+		<WriteLinesToFile File="$(_MethodCallWeaverRoot)input-files.txt" Lines="@(_MethodCallWeaverOriginalCompile->'%(FullPath)')" Overwrite="true" />
+
+    <!-- Weaverツールを実行(input-files.txtをもとに、weaverが作成したログを差し込んだファイルのリストを生成しcompile-files.txtに書き込む) -->
+		<Exec Command="dotnet &quot;$(_MethodCallWeaverTool)&quot; &quot;$(MSBuildProjectDirectory)&quot; &quot;$(_MethodCallWeaverRoot)input-files.txt&quot; &quot;$(_MethodCallWeaverRoot)source&quot; &quot;$(_MethodCallWeaverRoot)compile-files.txt&quot;" />
+
+    <!-- compile-files.txtを読み込み、Compile項目に追加する -->
+		<ReadLinesFromFile File="$(_MethodCallWeaverRoot)compile-files.txt">
+			<Output TaskParameter="Lines" ItemName="_MethodCallWeaverInstrumentedCompile" />
+		</ReadLinesFromFile>
+
+    <!-- もとのビルド対象を削除して、ログを差し込んだ方のcsファイルを対象として指定 -->
+		<ItemGroup>
+			<Compile Remove="@(_MethodCallWeaverOriginalCompile)" />
+			<Compile Include="@(_MethodCallWeaverInstrumentedCompile)" />
+		</ItemGroup>
+	</Target>
+</Project>
