@@ -1,3 +1,10 @@
 <Solution>
-  <Project Path="AddLogsToMethod/AddLogsToMethod.csproj" />
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="AddLogsToMethod/AddLogsToMethod.csproj">
+    <Platform Project="x64" />
+    <Build Solution="Release|*" Project="false" />
+  </Project>
+  <Project Path="AddLogsToMethodCpp/AddLogsToMethodCpp.vcxproj" />
 </Solution>
