@@ -261,7 +261,28 @@ internal static class Program
                     if (global::System.String.IsNullOrEmpty(__methodCallWeaverDesktop)) throw new global::System.InvalidOperationException("Could not determine the desktop directory.");
                     var __methodCallWeaverLogDirectory = global::System.IO.Path.Combine(__methodCallWeaverDesktop, "Log");
                     global::System.IO.Directory.CreateDirectory(__methodCallWeaverLogDirectory);
-                    global::System.IO.File.AppendAllText(global::System.IO.Path.Combine(__methodCallWeaverLogDirectory, "MethodExecuteLog.log"), __methodCallWeaverMessage + global::System.Environment.NewLine);
+                    var __methodCallWeaverLogPath = global::System.IO.Path.Combine(__methodCallWeaverLogDirectory, "MethodExecuteLog.log");
+                    using (var __methodCallWeaverMutex = new global::System.Threading.Mutex(false, "AddLogsToMethod.MethodExecuteLog"))
+                    {
+                        var __methodCallWeaverLockTaken = false;
+                        try
+                        {
+                            try
+                            {
+                                __methodCallWeaverLockTaken = __methodCallWeaverMutex.WaitOne();
+                            }
+                            catch (global::System.Threading.AbandonedMutexException)
+                            {
+                                __methodCallWeaverLockTaken = true;
+                            }
+
+                            global::System.IO.File.AppendAllText(__methodCallWeaverLogPath, __methodCallWeaverMessage + global::System.Environment.NewLine);
+                        }
+                        finally
+                        {
+                            if (__methodCallWeaverLockTaken) __methodCallWeaverMutex.ReleaseMutex();
+                        }
+                    }
                 }
                 """);
         }
