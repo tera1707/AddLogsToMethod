@@ -253,7 +253,17 @@ internal static class Program
         {
             var message = SymbolDisplay.FormatLiteral(label, quote: true);
             return SyntaxFactory.ParseStatement(
-                $"global::System.Diagnostics.Debug.WriteLine(\"\" + global::System.DateTime.Now.ToString(\"HH:mm:ss.fff\", global::System.Globalization.CultureInfo.InvariantCulture) + \" \" + {message});");
+                $$"""
+                {
+                    var __methodCallWeaverMessage = global::System.DateTime.Now.ToString("HH:mm:ss.fff", global::System.Globalization.CultureInfo.InvariantCulture) + " " + {{message}};
+                    global::System.Diagnostics.Debug.WriteLine(__methodCallWeaverMessage);
+                    var __methodCallWeaverDesktop = global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.DesktopDirectory);
+                    if (global::System.String.IsNullOrEmpty(__methodCallWeaverDesktop)) throw new global::System.InvalidOperationException("Could not determine the desktop directory.");
+                    var __methodCallWeaverLogDirectory = global::System.IO.Path.Combine(__methodCallWeaverDesktop, "Log");
+                    global::System.IO.Directory.CreateDirectory(__methodCallWeaverLogDirectory);
+                    global::System.IO.File.AppendAllText(global::System.IO.Path.Combine(__methodCallWeaverLogDirectory, "MethodExecuteLog.log"), __methodCallWeaverMessage + global::System.Environment.NewLine);
+                }
+                """);
         }
 
         private static bool IsNonGenericTask(TypeSyntax returnType)
