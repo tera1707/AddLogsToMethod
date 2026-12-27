@@ -113,6 +113,42 @@ namespace method_call_weaver
         return path;
     }
 
+    inline const std::wstring& GetProcessName()
+    {
+        static const std::wstring processName = []()
+        {
+            for (size_t capacity = 512; capacity <= 32768; capacity *= 2)
+            {
+                std::vector<wchar_t> executablePath(capacity);
+                const DWORD length = GetModuleFileNameW(
+                    nullptr,
+                    executablePath.data(),
+                    static_cast<DWORD>(executablePath.size()));
+                if (length == 0)
+                {
+                    throw std::system_error(
+                        static_cast<int>(GetLastError()),
+                        std::system_category(),
+                        "GetModuleFileNameW failed");
+                }
+
+                if (length < executablePath.size())
+                {
+                    const std::wstring fullPath(executablePath.data(), length);
+                    const size_t separator = fullPath.find_last_of(L"\\/");
+                    return fullPath.substr(separator == std::wstring::npos ? 0 : separator + 1);
+                }
+            }
+
+            throw std::system_error(
+                ERROR_INSUFFICIENT_BUFFER,
+                std::system_category(),
+                "GetModuleFileNameW returned a truncated path");
+        }();
+
+        return processName;
+    }
+
     inline void Write(const wchar_t* functionName)
     {
         SYSTEMTIME now{};
@@ -122,11 +158,12 @@ namespace method_call_weaver
         const int messageLength = swprintf_s(
             message,
             _countof(message),
-            L"%02u:%02u:%02u.%03u %ls",
+            L"%02u:%02u:%02u.%03u [%ls] %ls",
             now.wHour,
             now.wMinute,
             now.wSecond,
             now.wMilliseconds,
+            GetProcessName().c_str(),
             functionName);
         if (messageLength < 0)
         {
