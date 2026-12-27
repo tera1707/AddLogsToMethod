@@ -1,7 +1,7 @@
 <Project>
 	<PropertyGroup>
 		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableMethodCallWeaver>
-		<EnableCppMethodCallWeaver Condition="'$(EnableCppMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj' and '$(MSBuildProjectName)' == 'AddLogsToMethodCpp'">true</EnableCppMethodCallWeaver>
+		<EnableCppMethodCallWeaver Condition="'$(EnableCppMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableCppMethodCallWeaver>
 	</PropertyGroup>
 
 	<Target Name="WeaveCppMethodEntryLogs"
