@@ -6,5 +6,5 @@
     <Platform Project="x64" />
     <Build Solution="Release|*" Project="false" />
   </Project>
-  <Project Path="AddLogsToMethodCpp/AddLogsToMethodCpp.vcxproj" />
+  <Project Path="AddLogsToMethodCpp/AddLogsToMethodCpp.vcxproj" Id="7fbf1c5a-c409-49bd-a39b-2386abe3488f" />
 </Solution>

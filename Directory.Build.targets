@@ -1,7 +1,42 @@
 <Project>
 	<PropertyGroup>
-		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver'">true</EnableMethodCallWeaver>
+		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableMethodCallWeaver>
+		<EnableCppMethodCallWeaver Condition="'$(EnableCppMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj' and '$(MSBuildProjectName)' == 'AddLogsToMethodCpp'">true</EnableCppMethodCallWeaver>
 	</PropertyGroup>
+
+	<Target Name="WeaveCppMethodEntryLogs"
+			BeforeTargets="ClCompile"
+			Condition="'$(DesignTimeBuild)' != 'true' and '$(EnableCppMethodCallWeaver)' == 'true' and '$(Configuration)' == 'Debug'">
+		<PropertyGroup>
+			<_CppMethodCallWeaverRoot>$(MSBuildProjectDirectory)\$(IntDir)MethodCallWeaver\</_CppMethodCallWeaverRoot>
+			<_CppMethodCallWeaverProject>$(MSBuildThisFileDirectory)BuildTools\CppMethodCallWeaver\CppMethodCallWeaver.csproj</_CppMethodCallWeaverProject>
+			<_CppMethodCallWeaverTool>$(MSBuildThisFileDirectory)BuildTools\CppMethodCallWeaver\bin\$(Platform)\Release\net10.0\CppMethodCallWeaver.dll</_CppMethodCallWeaverTool>
+			<_CppMethodCallWeaverClangPath Condition="'$(CppMethodCallWeaverClangPath)' != ''">$(CppMethodCallWeaverClangPath)</_CppMethodCallWeaverClangPath>
+			<_CppMethodCallWeaverClangPath Condition="'$(_CppMethodCallWeaverClangPath)' == '' and Exists('$(ProgramW6432)\LLVM\bin\clang-cl.exe')">$(ProgramW6432)\LLVM\bin\clang-cl.exe</_CppMethodCallWeaverClangPath>
+			<_CppMethodCallWeaverClangPath Condition="'$(_CppMethodCallWeaverClangPath)' == ''">clang-cl.exe</_CppMethodCallWeaverClangPath>
+		</PropertyGroup>
+
+		<MSBuild Projects="$(_CppMethodCallWeaverProject)"
+				 Targets="Restore;Build"
+				 Properties="Configuration=Release;EnableMethodCallWeaver=false" />
+
+		<ItemGroup>
+			<_CppMethodCallWeaverOriginalCompile Include="@(ClCompile)" />
+		</ItemGroup>
+
+		<MakeDir Directories="$(_CppMethodCallWeaverRoot)" />
+		<WriteLinesToFile File="$(_CppMethodCallWeaverRoot)input-files.txt" Lines="@(_CppMethodCallWeaverOriginalCompile->'%(FullPath)')" Overwrite="true" />
+		<Exec Command="dotnet &quot;$(_CppMethodCallWeaverTool)&quot; &quot;$(MSBuildProjectDirectory)&quot; &quot;$(_CppMethodCallWeaverRoot)input-files.txt&quot; &quot;$(_CppMethodCallWeaverRoot)source&quot; &quot;$(_CppMethodCallWeaverRoot)compile-files.txt&quot; &quot;$(_CppMethodCallWeaverClangPath)&quot;" />
+
+		<ReadLinesFromFile File="$(_CppMethodCallWeaverRoot)compile-files.txt">
+			<Output TaskParameter="Lines" ItemName="_CppMethodCallWeaverInstrumentedCompile" />
+		</ReadLinesFromFile>
+
+		<ItemGroup>
+			<ClCompile Remove="@(_CppMethodCallWeaverOriginalCompile)" />
+			<ClCompile Include="@(_CppMethodCallWeaverInstrumentedCompile)" />
+		</ItemGroup>
+	</Target>
 
 	<Target Name="WeaveApplicationMethodLogs"
 			BeforeTargets="CoreCompile"

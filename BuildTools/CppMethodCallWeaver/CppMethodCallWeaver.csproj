@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>x64</Platforms>
+    <EnableMethodCallWeaver>false</EnableMethodCallWeaver>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Runtime\MethodCallLogger.h" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
