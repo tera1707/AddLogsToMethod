@@ -6,5 +6,14 @@
     <Platform Project="x64" />
     <Build Solution="Release|*" Project="false" />
   </Project>
+  <Project Path="AddLogsToMethod2/AddLogsToMethod2.csproj" Id="196d9a13-5e05-4db9-944d-a6ce6a1a4273">
+    <Platform Project="x64" />
+    <Build Solution="Release|*" Project="false" />
+  </Project>
   <Project Path="AddLogsToMethodCpp/AddLogsToMethodCpp.vcxproj" Id="7fbf1c5a-c409-49bd-a39b-2386abe3488f" />
+  <Project Path="AddLogsToMethodCpp2/AddLogsToMethodCpp2.vcxproj" Id="07ef8406-28de-4399-8efa-568ad788b236" />
+  <Project Path="AddLogsToMethodMain/AddLogsToMethodMain.csproj" Id="82f6e07c-3abd-4bc7-8504-e4bdfd074ce9">
+    <Platform Project="x64" />
+    <Build Solution="Release|*" Project="false" />
+  </Project>
 </Solution>
