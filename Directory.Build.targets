@@ -1,4 +1,50 @@
 <Project>
+	<UsingTask TaskName="RetargetCppCompileItems"
+			   TaskFactory="RoslynCodeTaskFactory"
+			   AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+		<ParameterGroup>
+			<Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+			<ProjectDirectory ParameterType="System.String" Required="true" />
+			<OutputDirectory ParameterType="System.String" Required="true" />
+			<CompileItems ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+		</ParameterGroup>
+		<Task>
+			<Using Namespace="System" />
+			<Using Namespace="System.Collections.Generic" />
+			<Using Namespace="System.IO" />
+			<Using Namespace="Microsoft.Build.Framework" />
+			<Using Namespace="Microsoft.Build.Utilities" />
+			<Code Type="Fragment" Language="cs"><![CDATA[
+				var outputItems = new List<ITaskItem>();
+				var projectDirectory = Path.GetFullPath(ProjectDirectory);
+				var projectPrefix = projectDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+					+ Path.DirectorySeparatorChar;
+				var outputDirectory = Path.GetFullPath(OutputDirectory);
+
+				foreach (var source in Sources)
+				{
+					var sourcePath = Path.GetFullPath(source.GetMetadata("FullPath"));
+					if (!sourcePath.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase))
+					{
+						outputItems.Add(new TaskItem(source));
+						continue;
+					}
+
+					var relativePath = sourcePath.Substring(projectPrefix.Length);
+					var generatedPath = Path.Combine(outputDirectory, relativePath);
+					var item = new TaskItem(source);
+					item.ItemSpec = generatedPath;
+					item.SetMetadata(
+						"AdditionalIncludeDirectories",
+						Path.GetDirectoryName(sourcePath) + ";" + source.GetMetadata("AdditionalIncludeDirectories"));
+					outputItems.Add(item);
+				}
+
+				CompileItems = outputItems.ToArray();
+			]]></Code>
+		</Task>
+	</UsingTask>
+
 	<PropertyGroup>
 		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableMethodCallWeaver>
 		<EnableCppMethodCallWeaver Condition="'$(EnableCppMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableCppMethodCallWeaver>
@@ -27,13 +73,15 @@
 		<MakeDir Directories="$(_CppMethodCallWeaverRoot)" />
 		<WriteLinesToFile File="$(_CppMethodCallWeaverRoot)input-files.txt" Lines="@(_CppMethodCallWeaverOriginalCompile->'%(FullPath)')" Overwrite="true" />
 		<WriteLinesToFile File="$(_CppMethodCallWeaverRoot)compile-settings.txt"
-						  Lines="@(_CppMethodCallWeaverOriginalCompile->'%(FullPath)|%(LanguageStandard)|%(LanguageStandard_C)|%(PreprocessorDefinitions)|%(AdditionalIncludeDirectories)|$(IncludePath)|%(ForcedIncludeFiles)|%(AdditionalOptions)|%(CompileAs)|%(ConformanceMode)|%(DisableLanguageExtensions)|%(IgnoreStandardIncludePath)|%(UndefineAllPreprocessorDefinitions)')"
+						  Lines="@(_CppMethodCallWeaverOriginalCompile->'%(FullPath)|%(LanguageStandard)|%(LanguageStandard_C)|%(PreprocessorDefinitions)|%(AdditionalIncludeDirectories)|$(IncludePath)|%(ForcedIncludeFiles)|%(AdditionalOptions)|%(CompileAs)|%(ConformanceMode)|%(DisableLanguageExtensions)|%(IgnoreStandardIncludePath)|%(UndefineAllPreprocessorDefinitions)|%(PrecompiledHeader)|%(PrecompiledHeaderFile)')"
 						  Overwrite="true" />
-		<Exec Command="dotnet &quot;$(_CppMethodCallWeaverTool)&quot; &quot;$(MSBuildProjectDirectory)&quot; &quot;$(_CppMethodCallWeaverRoot)input-files.txt&quot; &quot;$(_CppMethodCallWeaverRoot)source&quot; &quot;$(_CppMethodCallWeaverRoot)compile-files.txt&quot; &quot;$(_CppMethodCallWeaverClangPath)&quot; &quot;$(_CppMethodCallWeaverRoot)compile-settings.txt&quot;" />
+		<Exec Command="dotnet &quot;$(_CppMethodCallWeaverTool)&quot; &quot;$(MSBuildProjectDirectory)&quot; &quot;$(_CppMethodCallWeaverRoot)input-files.txt&quot; &quot;$(_CppMethodCallWeaverRoot)source&quot; &quot;$(_CppMethodCallWeaverClangPath)&quot; &quot;$(_CppMethodCallWeaverRoot)compile-settings.txt&quot;" />
 
-		<ReadLinesFromFile File="$(_CppMethodCallWeaverRoot)compile-files.txt">
-			<Output TaskParameter="Lines" ItemName="_CppMethodCallWeaverInstrumentedCompile" />
-		</ReadLinesFromFile>
+		<RetargetCppCompileItems Sources="@(_CppMethodCallWeaverOriginalCompile)"
+								 ProjectDirectory="$(MSBuildProjectDirectory)"
+								 OutputDirectory="$(_CppMethodCallWeaverRoot)source">
+			<Output TaskParameter="CompileItems" ItemName="_CppMethodCallWeaverInstrumentedCompile" />
+		</RetargetCppCompileItems>
 
 		<ItemGroup>
 			<ClCompile Remove="@(_CppMethodCallWeaverOriginalCompile)" />

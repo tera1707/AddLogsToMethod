@@ -2,43 +2,55 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 internal static class Program
 {
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
-    private const int CompilationSettingsFieldCount = 13;
+    private const int CompilationSettingsFieldCount = 15;
 
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length != 6)
+        if (args.Length != 5)
         {
             throw new ArgumentException(
-                "Expected: <project-root> <input-list> <output-directory> <output-list> <clang-cl-path> <compilation-settings-list>");
+                "Expected: <project-root> <input-list> <output-directory> <clang-cl-path> <compilation-settings-list>");
         }
 
         var projectRoot = Path.GetFullPath(args[0]);
         var inputListPath = Path.GetFullPath(args[1]);
         var outputDirectory = Path.GetFullPath(args[2]);
-        var outputListPath = Path.GetFullPath(args[3]);
-        var clangPath = args[4];
-        var compilationSettingsPath = Path.GetFullPath(args[5]);
+        var clangPath = args[3];
+        var compilationSettingsPath = Path.GetFullPath(args[4]);
         var compilationSettings = ReadCompilationSettings(compilationSettingsPath);
 
         Directory.CreateDirectory(outputDirectory);
-        Directory.CreateDirectory(Path.GetDirectoryName(outputListPath)!);
 
-        var outputFiles = new List<string>();
         foreach (var inputPath in File.ReadAllLines(inputListPath)
                      .Where(path => !string.IsNullOrWhiteSpace(path)))
         {
             var fullInputPath = Path.GetFullPath(inputPath);
-            if (!File.Exists(fullInputPath) || IsGeneratedSource(projectRoot, fullInputPath))
+            if (!File.Exists(fullInputPath))
             {
-                outputFiles.Add(fullInputPath);
+                throw new FileNotFoundException("C++ compile input does not exist.", fullInputPath);
+            }
+
+            var relativePath = Path.GetRelativePath(projectRoot, fullInputPath);
+            if (relativePath.StartsWith("..", StringComparison.Ordinal))
+            {
                 continue;
             }
 
             var source = File.ReadAllBytes(fullInputPath);
+            var outputPath = Path.GetFullPath(Path.Combine(outputDirectory, relativePath));
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+
+            if (IsGeneratedSource(projectRoot, fullInputPath))
+            {
+                File.WriteAllBytes(outputPath, source);
+                continue;
+            }
+
             if (!compilationSettings.TryGetValue(fullInputPath, out var settings))
             {
                 throw new InvalidOperationException(
@@ -51,13 +63,9 @@ internal static class Program
 
             if (instrumenter.Insertions.Count == 0)
             {
-                outputFiles.Add(fullInputPath);
+                File.WriteAllBytes(outputPath, source);
                 continue;
             }
-
-            var relativePath = Path.GetRelativePath(projectRoot, fullInputPath);
-            var outputPath = Path.GetFullPath(Path.Combine(outputDirectory, relativePath));
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 
             var runtimeHeaderPath = Path.Combine(
                 Path.GetDirectoryName(outputPath)!,
@@ -69,14 +77,12 @@ internal static class Program
 
             var rewrittenSource = ApplyInsertions(source, instrumenter.Insertions);
             var include = Encoding.UTF8.GetBytes("#include \"MethodCallLogger.h\"" + instrumenter.NewLine);
-            var includeOffset = source.AsSpan().StartsWith(Utf8Bom) ? Utf8Bom.Length : 0;
+            var includeOffset = GetLoggerIncludeOffset(source, settings, fullInputPath);
             rewrittenSource = InsertBytes(rewrittenSource, includeOffset, include);
 
             File.WriteAllBytes(outputPath, rewrittenSource);
-            outputFiles.Add(outputPath);
         }
 
-        File.WriteAllLines(outputListPath, outputFiles, new UTF8Encoding(false));
         return 0;
     }
 
@@ -105,7 +111,9 @@ internal static class Program
                     fields[9],
                     fields[10],
                     fields[11],
-                    fields[12])))
+                    fields[12],
+                    fields[13],
+                    fields[14])))
             {
                 throw new InvalidOperationException(
                     $"Duplicate compilation settings were provided for '{sourcePath}' in '{path}'.");
@@ -283,6 +291,68 @@ internal static class Program
         return value.Length >= 2 && value[0] == '"' && value[^1] == '"'
             ? value[1..^1]
             : value;
+    }
+
+    private static int GetLoggerIncludeOffset(
+        byte[] source,
+        ClangCompilationSettings settings,
+        string sourcePath)
+    {
+        var bomLength = source.AsSpan().StartsWith(Utf8Bom) ? Utf8Bom.Length : 0;
+        if (settings.PrecompiledHeader is not ("Use" or "Create"))
+        {
+            return bomLength;
+        }
+
+        var precompiledHeader = Unquote(settings.PrecompiledHeaderFile).Replace('/', '\\');
+        if (string.IsNullOrWhiteSpace(precompiledHeader))
+        {
+            throw new InvalidOperationException(
+                $"Precompiled-header mode is enabled but no header file was specified for '{sourcePath}'.");
+        }
+
+        var isUtf16LittleEndian = source.Length >= 2 && source[0] == 0xFF && source[1] == 0xFE;
+        var isUtf16BigEndian = source.Length >= 2 && source[0] == 0xFE && source[1] == 0xFF;
+        var textOffset = isUtf16LittleEndian || isUtf16BigEndian
+            ? 2
+            : bomLength;
+        var sourceText = isUtf16LittleEndian
+            ? Encoding.Unicode.GetString(source, textOffset, source.Length - textOffset)
+            : isUtf16BigEndian
+                ? Encoding.BigEndianUnicode.GetString(source, textOffset, source.Length - textOffset)
+                : Encoding.Latin1.GetString(source, textOffset, source.Length - textOffset);
+        var includePattern = new Regex(
+            @"(?m)^[ \t]*\#[ \t]*include[ \t]*[<""](?<header>[^>""]+)[>""][^\r\n]*(?:\r?\n|$)",
+            RegexOptions.CultureInvariant);
+        var precompiledHeaderFileName = Path.GetFileName(precompiledHeader);
+
+        foreach (Match match in includePattern.Matches(sourceText))
+        {
+            var includedHeader = match.Groups["header"].Value.Replace('/', '\\');
+            if (!includedHeader.Equals(precompiledHeader, StringComparison.OrdinalIgnoreCase)
+                && !Path.GetFileName(includedHeader).Equals(
+                    precompiledHeaderFileName,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var characterOffset = match.Index + match.Length;
+            return textOffset + characterOffset * (isUtf16LittleEndian || isUtf16BigEndian ? 2 : 1);
+        }
+
+        var precompiledHeaderIsForced = settings.ForcedIncludeFiles
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(Unquote)
+            .Any(forcedHeader => Path.GetFileName(forcedHeader.Replace('/', '\\'))
+                .Equals(precompiledHeaderFileName, StringComparison.OrdinalIgnoreCase));
+        if (precompiledHeaderIsForced)
+        {
+            return isUtf16LittleEndian || isUtf16BigEndian ? 2 : bomLength;
+        }
+
+        throw new InvalidOperationException(
+            $"Could not find the precompiled-header include '{precompiledHeader}' in '{sourcePath}'.");
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -660,5 +730,7 @@ internal static class Program
         string ConformanceMode,
         string DisableLanguageExtensions,
         string IgnoreStandardIncludePath,
-        string UndefineAllPreprocessorDefinitions);
+        string UndefineAllPreprocessorDefinitions,
+        string PrecompiledHeader,
+        string PrecompiledHeaderFile);
 }
