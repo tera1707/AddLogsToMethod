@@ -26,7 +26,10 @@
 
 		<MakeDir Directories="$(_CppMethodCallWeaverRoot)" />
 		<WriteLinesToFile File="$(_CppMethodCallWeaverRoot)input-files.txt" Lines="@(_CppMethodCallWeaverOriginalCompile->'%(FullPath)')" Overwrite="true" />
-		<Exec Command="dotnet &quot;$(_CppMethodCallWeaverTool)&quot; &quot;$(MSBuildProjectDirectory)&quot; &quot;$(_CppMethodCallWeaverRoot)input-files.txt&quot; &quot;$(_CppMethodCallWeaverRoot)source&quot; &quot;$(_CppMethodCallWeaverRoot)compile-files.txt&quot; &quot;$(_CppMethodCallWeaverClangPath)&quot;" />
+		<WriteLinesToFile File="$(_CppMethodCallWeaverRoot)compile-settings.txt"
+						  Lines="@(_CppMethodCallWeaverOriginalCompile->'%(FullPath)|%(LanguageStandard)|%(LanguageStandard_C)|%(PreprocessorDefinitions)|%(AdditionalIncludeDirectories)|$(IncludePath)|%(ForcedIncludeFiles)|%(AdditionalOptions)|%(CompileAs)|%(ConformanceMode)|%(DisableLanguageExtensions)|%(IgnoreStandardIncludePath)|%(UndefineAllPreprocessorDefinitions)')"
+						  Overwrite="true" />
+		<Exec Command="dotnet &quot;$(_CppMethodCallWeaverTool)&quot; &quot;$(MSBuildProjectDirectory)&quot; &quot;$(_CppMethodCallWeaverRoot)input-files.txt&quot; &quot;$(_CppMethodCallWeaverRoot)source&quot; &quot;$(_CppMethodCallWeaverRoot)compile-files.txt&quot; &quot;$(_CppMethodCallWeaverClangPath)&quot; &quot;$(_CppMethodCallWeaverRoot)compile-settings.txt&quot;" />
 
 		<ReadLinesFromFile File="$(_CppMethodCallWeaverRoot)compile-files.txt">
 			<Output TaskParameter="Lines" ItemName="_CppMethodCallWeaverInstrumentedCompile" />

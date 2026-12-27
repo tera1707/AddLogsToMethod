@@ -1,17 +1,19 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
 internal static class Program
 {
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+    private const int CompilationSettingsFieldCount = 13;
 
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length != 5)
+        if (args.Length != 6)
         {
             throw new ArgumentException(
-                "Expected: <project-root> <input-list> <output-directory> <output-list> <clang-cl-path>");
+                "Expected: <project-root> <input-list> <output-directory> <output-list> <clang-cl-path> <compilation-settings-list>");
         }
 
         var projectRoot = Path.GetFullPath(args[0]);
@@ -19,6 +21,8 @@ internal static class Program
         var outputDirectory = Path.GetFullPath(args[2]);
         var outputListPath = Path.GetFullPath(args[3]);
         var clangPath = args[4];
+        var compilationSettingsPath = Path.GetFullPath(args[5]);
+        var compilationSettings = ReadCompilationSettings(compilationSettingsPath);
 
         Directory.CreateDirectory(outputDirectory);
         Directory.CreateDirectory(Path.GetDirectoryName(outputListPath)!);
@@ -35,7 +39,13 @@ internal static class Program
             }
 
             var source = File.ReadAllBytes(fullInputPath);
-            using var ast = await GetAstAsync(clangPath, fullInputPath);
+            if (!compilationSettings.TryGetValue(fullInputPath, out var settings))
+            {
+                throw new InvalidOperationException(
+                    $"No evaluated C++ compilation settings were found for '{fullInputPath}' in '{compilationSettingsPath}'.");
+            }
+
+            using var ast = await GetAstAsync(clangPath, fullInputPath, projectRoot, settings);
             var instrumenter = new FunctionEntryInstrumenter(projectRoot, fullInputPath, source);
             instrumenter.Visit(ast.RootElement);
 
@@ -70,7 +80,46 @@ internal static class Program
         return 0;
     }
 
-    private static async Task<JsonDocument> GetAstAsync(string clangPath, string sourcePath)
+    private static Dictionary<string, ClangCompilationSettings> ReadCompilationSettings(string path)
+    {
+        var settings = new Dictionary<string, ClangCompilationSettings>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in File.ReadLines(path).Where(line => !string.IsNullOrWhiteSpace(line)))
+        {
+            var fields = line.Split('|');
+            if (fields.Length != CompilationSettingsFieldCount)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid compilation settings in '{path}'. Expected {CompilationSettingsFieldCount} pipe-separated fields.");
+            }
+
+            var sourcePath = Path.GetFullPath(fields[0]);
+            if (!settings.TryAdd(sourcePath, new ClangCompilationSettings(
+                    fields[1],
+                    fields[2],
+                    fields[3],
+                    fields[4],
+                    fields[5],
+                    fields[6],
+                    fields[7],
+                    fields[8],
+                    fields[9],
+                    fields[10],
+                    fields[11],
+                    fields[12])))
+            {
+                throw new InvalidOperationException(
+                    $"Duplicate compilation settings were provided for '{sourcePath}' in '{path}'.");
+            }
+        }
+
+        return settings;
+    }
+
+    private static async Task<JsonDocument> GetAstAsync(
+        string clangPath,
+        string sourcePath,
+        string projectRoot,
+        ClangCompilationSettings settings)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -80,18 +129,7 @@ internal static class Program
             RedirectStandardError = true,
             CreateNoWindow = true
         };
-        foreach (var argument in new[]
-                 {
-                     "/nologo",
-                     "/TP",
-                     "/std:c++20",
-                     "/D_DEBUG",
-                     "/D_CONSOLE",
-                     "-Xclang",
-                     "-ast-dump=json",
-                     "/Zs",
-                     sourcePath
-                 })
+        foreach (var argument in BuildClangArguments(sourcePath, projectRoot, settings))
         {
             startInfo.ArgumentList.Add(argument);
         }
@@ -112,6 +150,146 @@ internal static class Program
 
         return JsonDocument.Parse(standardOutput, new JsonDocumentOptions { MaxDepth = 512 });
     }
+
+    private static IEnumerable<string> BuildClangArguments(
+        string sourcePath,
+        string projectRoot,
+        ClangCompilationSettings settings)
+    {
+        yield return "/nologo";
+        yield return settings.CompileAs.Equals("CompileAsC", StringComparison.OrdinalIgnoreCase)
+            ? "/TC"
+            : "/TP";
+
+        var languageStandard = settings.CompileAs.Equals("CompileAsC", StringComparison.OrdinalIgnoreCase)
+            ? settings.LanguageStandardC
+            : settings.LanguageStandard;
+        if (TryGetClangStandard(languageStandard, out var clangStandard))
+        {
+            yield return $"/std:{clangStandard}";
+        }
+
+        if (settings.UndefineAllPreprocessorDefinitions.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "/u";
+        }
+
+        foreach (var definition in settings.PreprocessorDefinitions
+                     .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            yield return "/D";
+            yield return definition;
+        }
+
+        foreach (var includeDirectory in settings.AdditionalIncludeDirectories
+                     .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            yield return "/I";
+            yield return Path.GetFullPath(Unquote(includeDirectory), projectRoot);
+        }
+
+        foreach (var includeDirectory in settings.IncludePath
+                     .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            yield return "/I";
+            yield return Path.GetFullPath(Unquote(includeDirectory), projectRoot);
+        }
+
+        foreach (var forcedInclude in settings.ForcedIncludeFiles
+                     .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            yield return "/FI";
+            yield return Path.GetFullPath(Unquote(forcedInclude), projectRoot);
+        }
+
+        foreach (var option in ParseCommandLine(settings.AdditionalOptions))
+        {
+            yield return option;
+        }
+
+        if (settings.ConformanceMode.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "/permissive-";
+        }
+
+        if (settings.DisableLanguageExtensions.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "/Za";
+        }
+
+        if (settings.IgnoreStandardIncludePath.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "/X";
+        }
+
+        yield return "-Xclang";
+        yield return "-ast-dump=json";
+        yield return "/Zs";
+        yield return sourcePath;
+    }
+
+    private static bool TryGetClangStandard(string value, out string standard)
+    {
+        standard = string.Empty;
+        if (value.StartsWith("stdcpp", StringComparison.OrdinalIgnoreCase))
+        {
+            standard = "c++" + value["stdcpp".Length..];
+            return true;
+        }
+
+        if (value.StartsWith("stdc", StringComparison.OrdinalIgnoreCase))
+        {
+            standard = "c" + value["stdc".Length..];
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> ParseCommandLine(string commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine))
+        {
+            yield break;
+        }
+
+        var argumentVector = CommandLineToArgvW(commandLine, out var argumentCount);
+        if (argumentVector == IntPtr.Zero)
+        {
+            throw new InvalidOperationException(
+                $"Could not parse C++ AdditionalOptions. Win32 error: {Marshal.GetLastWin32Error()}.");
+        }
+
+        try
+        {
+            for (var index = 0; index < argumentCount; index++)
+            {
+                var argument = Marshal.ReadIntPtr(argumentVector, index * IntPtr.Size);
+                var value = Marshal.PtrToStringUni(argument);
+                if (!string.IsNullOrEmpty(value))
+                {
+                    yield return value;
+                }
+            }
+        }
+        finally
+        {
+            LocalFree(argumentVector);
+        }
+    }
+
+    private static string Unquote(string value)
+    {
+        return value.Length >= 2 && value[0] == '"' && value[^1] == '"'
+            ? value[1..^1]
+            : value;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CommandLineToArgvW(string commandLine, out int argumentCount);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
 
     private static bool IsGeneratedSource(string projectRoot, string sourcePath)
     {
@@ -469,4 +647,18 @@ internal static class Program
     }
 
     private sealed record SourceInsertion(int Offset, string Text);
+
+    private sealed record ClangCompilationSettings(
+        string LanguageStandard,
+        string LanguageStandardC,
+        string PreprocessorDefinitions,
+        string AdditionalIncludeDirectories,
+        string IncludePath,
+        string ForcedIncludeFiles,
+        string AdditionalOptions,
+        string CompileAs,
+        string ConformanceMode,
+        string DisableLanguageExtensions,
+        string IgnoreStandardIncludePath,
+        string UndefineAllPreprocessorDefinitions);
 }
