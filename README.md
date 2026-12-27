@@ -21,6 +21,7 @@
 - `Directory.Build.targets` により、すべての `.csproj` の Debug ビルド時に、コンパイル前のソースへログ処理を挿入します。  
   - ログ挿入処理 `MethodCallWeaver` 自身を除く。
 - `Directory.Build.targets` が適用される配下の `.vcxproj` は、Debugビルド時にClang ASTで関数定義を解析し、各 `ClCompile` 項目の言語標準、プリプロセッサ定義、追加インクルードパスなどをClangに渡します。元のコンパイル項目のメタデータを引き継いで生成ソースをコンパイルし、プリコンパイル済みヘッダーを使う場合はそのインクルードの後にログ用ヘッダーを挿入します。生成物は各プロジェクトの `$(IntDir)\MethodCallWeaver\<プロジェクト名>\` に分離します。LLVM/Clangが必要で、既定の実行ファイル位置は `C:\Program Files\LLVM\bin\clang-cl.exe` です（`CppMethodCallWeaverClangPath` で変更可能）。
+- C++では、プロジェクト外のリンクソースは元のパスのままコンパイルし、ログ挿入の対象外にします。`AutoGen=true` のソース、`obj` / `bin` 配下のソース、および `.generated.cpp` / `.g.cpp` / `.designer.cpp` で終わるソースはログを挿入せず、生成先へそのままコピーします。
 - C++のログもデスクトップの `Log\MethodExecuteLog.log` とデバッガー出力に記録し、名前付きWindows Mutexでファイル書き込みを直列化します。
 - ログ対象はメソッド、コンストラクター、ローカル関数です。ラムダ式、匿名メソッド、プロパティアクセサー、演算子などは対象外です。
 - ログには実行時刻（`HH:mm:ss.fff`）と名前空間・型・メソッド名を含め、`Debug.WriteLine` とデスクトップの `Log\MethodExecuteLog.log` に出力します。ファイルには実行のたびに追記し、名前付き `Mutex` で書き込みを直列化します。
