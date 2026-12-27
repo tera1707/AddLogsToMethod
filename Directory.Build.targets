@@ -54,7 +54,7 @@
 			BeforeTargets="ClCompile"
 			Condition="'$(DesignTimeBuild)' != 'true' and '$(EnableCppMethodCallWeaver)' == 'true' and '$(Configuration)' == 'Debug'">
 		<PropertyGroup>
-			<_CppMethodCallWeaverRoot>$(MSBuildProjectDirectory)\$(IntDir)MethodCallWeaver\</_CppMethodCallWeaverRoot>
+			<_CppMethodCallWeaverRoot>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntDir)'))MethodCallWeaver\$(MSBuildProjectName)\</_CppMethodCallWeaverRoot>
 			<_CppMethodCallWeaverProject>$(MSBuildThisFileDirectory)BuildTools\CppMethodCallWeaver\CppMethodCallWeaver.csproj</_CppMethodCallWeaverProject>
 			<_CppMethodCallWeaverTool>$(MSBuildThisFileDirectory)BuildTools\CppMethodCallWeaver\bin\$(Platform)\Release\net10.0\CppMethodCallWeaver.dll</_CppMethodCallWeaverTool>
 			<_CppMethodCallWeaverClangPath Condition="'$(CppMethodCallWeaverClangPath)' != ''">$(CppMethodCallWeaverClangPath)</_CppMethodCallWeaverClangPath>
