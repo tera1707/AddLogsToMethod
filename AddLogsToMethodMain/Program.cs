@@ -21,16 +21,6 @@ internal class Program
             .Select(name => (Name: name, Path: Path.Combine(outputDirectory, name)))
             .ToArray();
 
-        foreach (var executable in executablePaths)
-        {
-            if (!File.Exists(executable.Path))
-            {
-                throw new FileNotFoundException(
-                    $"Required executable '{executable.Name}' was not found in '{outputDirectory}'.",
-                    executable.Path);
-            }
-        }
-
         var processes = new List<(string ExecutableName, Process Process)>();
         try
         {
