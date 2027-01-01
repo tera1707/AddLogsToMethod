@@ -326,7 +326,11 @@ internal static class Program
             return SyntaxFactory.ParseStatement(
                 $$"""
                 {
-                    var __methodCallWeaverProcessName = global::System.AppDomain.CurrentDomain.FriendlyName;
+                    var __methodCallWeaverProcessName = global::System.IO.Path.GetFileName(global::System.Environment.ProcessPath);
+                    if (!__methodCallWeaverProcessName.EndsWith(".exe", global::System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        __methodCallWeaverProcessName += ".exe";
+                    }
                     var __methodCallWeaverMethodLabel = {{message}};
                     var __methodCallWeaverMessage = global::System.DateTime.Now.ToString("HH:mm:ss.fff", global::System.Globalization.CultureInfo.InvariantCulture) + " " + __methodCallWeaverProcessName + " " + __methodCallWeaverMethodLabel;
                     global::System.Diagnostics.Debug.WriteLine(__methodCallWeaverMessage);

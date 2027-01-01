@@ -107,7 +107,17 @@ namespace MethodDisplayGui
 
             try
             {
-                foreach (var rectangleData in _rectangleStore.Load())
+                var document = _rectangleStore.LoadDocument();
+                if (document.WindowWidth > 0)
+                {
+                    Width = document.WindowWidth;
+                }
+                if (document.WindowHeight > 0)
+                {
+                    Height = document.WindowHeight;
+                }
+
+                foreach (var rectangleData in document.Rectangles)
                 {
                     AddRegisteredRectangle(rectangleData);
                 }
@@ -144,6 +154,25 @@ namespace MethodDisplayGui
             {
                 _glowTimer.Stop();
                 _glowTimer.Tick -= GlowTimer_Tick;
+            }
+
+            try
+            {
+                var rectangles = _registeredRectangles
+                    .Select(item => item.Data)
+                    .ToList();
+                _rectangleStore.Save(
+                    rectangles,
+                    Width,
+                    Height);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    $"ウィンドウサイズを保存できませんでした。\n{ex.Message}",
+                    "保存エラー",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
 
             if (_logWatcherProcess != null)
@@ -294,7 +323,9 @@ namespace MethodDisplayGui
             try
             {
                 _rectangleStore.Save(
-                    _rectangleStore.Load().Append(rectangleData));
+                    _rectangleStore.Load().Append(rectangleData),
+                    Width,
+                    Height);
                 DrawingCanvas.Children.Remove(_dragPreview);
                 _dragPreview = null;
                 AddRegisteredRectangle(rectangleData);
@@ -459,7 +490,10 @@ namespace MethodDisplayGui
                         item.Height != registeredRectangle.Data.Height ||
                         item.Name != registeredRectangle.Data.Name);
 
-                _rectangleStore.Save(remainingRectangles);
+                _rectangleStore.Save(
+                    remainingRectangles,
+                    Width,
+                    Height);
             }
             catch (Exception ex)
             {
@@ -522,6 +556,13 @@ namespace MethodDisplayGui
         public string Name { get; init; } = "";
     }
 
+    public sealed class RectangleDocumentData
+    {
+        public double WindowWidth { get; set; }
+        public double WindowHeight { get; set; }
+        public List<RectangleData> Rectangles { get; set; } = new();
+    }
+
     public sealed class RectangleStore
     {
         private readonly string _filePath = System.IO.Path.Combine(
@@ -530,21 +571,50 @@ namespace MethodDisplayGui
 
         public IReadOnlyList<RectangleData> Load()
         {
+            return LoadDocument().Rectangles;
+        }
+
+        public RectangleDocumentData LoadDocument()
+        {
             if (!File.Exists(_filePath))
             {
-                return Array.Empty<RectangleData>();
+                return new RectangleDocumentData();
             }
 
             var json = File.ReadAllText(_filePath);
-            return JsonSerializer.Deserialize<List<RectangleData>>(json,
-                       new JsonSerializerOptions
-                       {
-                           PropertyNameCaseInsensitive = true
-                       })
-                   ?? new List<RectangleData>();
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            };
+
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                var rectangles = JsonSerializer.Deserialize<List<RectangleData>>(json, options)
+                                 ?? new List<RectangleData>();
+                return new RectangleDocumentData
+                {
+                    Rectangles = rectangles
+                };
+            }
+
+            return JsonSerializer.Deserialize<RectangleDocumentData>(json, options)
+                   ?? new RectangleDocumentData();
         }
 
         public void Save(IEnumerable<RectangleData> rectangles)
+        {
+            var existing = LoadDocument();
+            Save(
+                rectangles,
+                existing.WindowWidth,
+                existing.WindowHeight);
+        }
+
+        public void Save(
+            IEnumerable<RectangleData> rectangles,
+            double windowWidth,
+            double windowHeight)
         {
             var options = new JsonSerializerOptions
             {
@@ -552,7 +622,14 @@ namespace MethodDisplayGui
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase
             };
 
-            var json = JsonSerializer.Serialize(rectangles.ToList(), options);
+            var document = new RectangleDocumentData
+            {
+                WindowWidth = windowWidth,
+                WindowHeight = windowHeight,
+                Rectangles = rectangles.ToList()
+            };
+
+            var json = JsonSerializer.Serialize(document, options);
             var temporaryPath = _filePath + ".tmp";
             File.WriteAllText(temporaryPath, json);
             File.Move(temporaryPath, _filePath, true);
