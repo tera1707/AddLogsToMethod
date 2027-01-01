@@ -22,9 +22,9 @@ namespace MethodDisplayGui
         private Rectangle? _dragPreview;
         private Point _dragStart;
         private bool _isDragging;
-        private readonly string[] _glowNames = ["AAA", "BBB", "CCC"];
-        private int _glowIndex;
-        private DispatcherTimer? _glowTimer;
+        private readonly Queue<string> _glowQueue = new();
+        private DispatcherTimer? _glowDispatchTimer;
+        private bool _isDispatchingGlow;
         private Process? _logWatcherProcess;
 
         public MainWindow()
@@ -132,28 +132,20 @@ namespace MethodDisplayGui
                     MessageBoxImage.Error);
             }
 
-            _glowTimer = new DispatcherTimer
+            _glowDispatchTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(250)
+                Interval = TimeSpan.FromMilliseconds(150)
             };
-            _glowTimer.Tick += GlowTimer_Tick;
-            //_glowTimer.Start();
-
-            GlowRectangle(_glowNames[_glowIndex]);
-        }
-
-        private void GlowTimer_Tick(object? sender, EventArgs e)
-        {
-            _glowIndex = (_glowIndex + 1) % _glowNames.Length;
-            GlowRectangle(_glowNames[_glowIndex]);
+            _glowDispatchTimer.Tick += GlowDispatchTimer_Tick;
         }
 
         private void MainWindow_Closed(object? sender, EventArgs e)
         {
-            if (_glowTimer != null)
+            if (_glowDispatchTimer != null)
             {
-                _glowTimer.Stop();
-                _glowTimer.Tick -= GlowTimer_Tick;
+                _glowDispatchTimer.Stop();
+                _glowDispatchTimer.Tick -= GlowDispatchTimer_Tick;
+                _isDispatchingGlow = false;
             }
 
             try
@@ -508,6 +500,51 @@ namespace MethodDisplayGui
 
         public void GlowRectangle(string name)
         {
+            if (string.IsNullOrEmpty(name))
+            {
+                return;
+            }
+
+            var hasMatchingRectangle = _registeredRectangles.Any(item =>
+                !string.IsNullOrEmpty(item.Name) &&
+                name.Contains(item.Name, StringComparison.OrdinalIgnoreCase));
+            if (!hasMatchingRectangle)
+            {
+                return;
+            }
+
+            _glowQueue.Enqueue(name);
+            if (_glowDispatchTimer == null)
+            {
+                return;
+            }
+
+            if (!_isDispatchingGlow)
+            {
+                _isDispatchingGlow = true;
+                DispatchNextGlow();
+                _glowDispatchTimer.Start();
+            }
+        }
+
+        private void GlowDispatchTimer_Tick(object? sender, EventArgs e)
+        {
+            DispatchNextGlow();
+            if (_glowQueue.Count == 0)
+            {
+                _glowDispatchTimer?.Stop();
+                _isDispatchingGlow = false;
+            }
+        }
+
+        private void DispatchNextGlow()
+        {
+            if (_glowQueue.Count == 0)
+            {
+                return;
+            }
+
+            var name = _glowQueue.Dequeue();
             var matches = _registeredRectangles
                 .Where(item =>
                     !string.IsNullOrEmpty(item.Name) &&
