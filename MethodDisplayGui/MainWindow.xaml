@@ -5,11 +5,12 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:MethodDisplayGui"
         mc:Ignorable="d"
-        Title="MethodDisplayGui" Height="450" Width="800">
+        Title="2B8B01E9-5CB0-4C20-905D-CBE22D1C0672_MethodDisplayGui" Height="450" Width="800">
     <Canvas x:Name="DrawingCanvas"
             Background="White"
             ClipToBounds="True"
             MouseLeftButtonDown="DrawingCanvas_MouseLeftButtonDown"
             MouseMove="DrawingCanvas_MouseMove"
-            MouseLeftButtonUp="DrawingCanvas_MouseLeftButtonUp"/>
+            MouseLeftButtonUp="DrawingCanvas_MouseLeftButtonUp"
+            SizeChanged="DrawingCanvas_SizeChanged"/>
 </Window>

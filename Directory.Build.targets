@@ -46,7 +46,7 @@
 	</UsingTask>
 
 	<PropertyGroup>
-		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableMethodCallWeaver>
+		<EnableMethodCallWeaver Condition="'$(EnableMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.csproj' and '$(MSBuildProjectName)' != 'MethodCallWeaver' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver' and '$(MSBuildProjectName)' != 'MethodDisplayGui'">true</EnableMethodCallWeaver>
 		<EnableCppMethodCallWeaver Condition="'$(EnableCppMethodCallWeaver)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj' and '$(MSBuildProjectName)' != 'CppMethodCallWeaver'">true</EnableCppMethodCallWeaver>
 	</PropertyGroup>
 

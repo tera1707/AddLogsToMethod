@@ -22,6 +22,12 @@ internal static class Program
         Directory.CreateDirectory(Path.GetDirectoryName(outputListPath)!);
 
         var outputFiles = new List<string>();
+        var interopOutputPath = Path.Combine(outputDirectory, "MethodCallWeaverWindowInterop.generated.cs");
+        File.WriteAllText(
+            interopOutputPath,
+            CreateWindowInteropSource(),
+            new UTF8Encoding(false));
+
         foreach (var inputPath in File.ReadAllLines(inputListPath)
                      .Where(path => !string.IsNullOrWhiteSpace(path)))
         {
@@ -66,8 +72,73 @@ internal static class Program
             outputFiles.Add(outputPath);
         }
 
+        outputFiles.Add(interopOutputPath);
         File.WriteAllLines(outputListPath, outputFiles, new UTF8Encoding(false));
         return 0;
+    }
+
+    private static string CreateWindowInteropSource()
+    {
+        return """
+            #nullable enable
+            using System.Runtime.InteropServices;
+
+            internal static class MethodCallWeaverGeneratedWindowInterop
+            {
+                private const int WM_COPYDATA = 0x004A;
+                private const string WindowTitle =
+                    "2B8B01E9-5CB0-4C20-905D-CBE22D1C0672_MethodDisplayGui";
+
+                [StructLayout(LayoutKind.Sequential)]
+                private struct COPYDATASTRUCT
+                {
+                    public nuint dwData;
+                    public uint cbData;
+                    public nint lpData;
+                }
+
+                [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+                private static extern nint FindWindow(string? lpClassName, string lpWindowName);
+
+                [DllImport("user32.dll")]
+                private static extern nint SendMessage(
+                    nint hWnd,
+                    int msg,
+                    nint wParam,
+                    nint lParam);
+
+                public static void Send(string message)
+                {
+                    var windowHandle = FindWindow(null, WindowTitle);
+                    if (windowHandle == nint.Zero)
+                    {
+                        return;
+                    }
+
+                    var buffer = Marshal.StringToHGlobalUni(message);
+                    var byteCount = checked((uint)((message.Length + 1) * sizeof(char)));
+                    var copyData = new COPYDATASTRUCT
+                    {
+                        dwData = 0,
+                        cbData = byteCount,
+                        lpData = buffer
+                    };
+
+                    var copyDataHandle = Marshal.AllocHGlobal(Marshal.SizeOf<COPYDATASTRUCT>());
+                    try
+                    {
+                        Marshal.StructureToPtr(copyData, copyDataHandle, false);
+                        SendMessage(windowHandle, WM_COPYDATA, nint.Zero, copyDataHandle);
+                    }
+                    finally
+                    {
+                        Marshal.DestroyStructure<COPYDATASTRUCT>(copyDataHandle);
+                        Marshal.FreeHGlobal(copyDataHandle);
+                        Marshal.FreeHGlobal(buffer);
+                    }
+                }
+            }
+            """;
     }
 
     private static bool IsGeneratedSource(string projectRoot, string sourcePath)
@@ -255,8 +326,11 @@ internal static class Program
             return SyntaxFactory.ParseStatement(
                 $$"""
                 {
-                    var __methodCallWeaverMessage = global::System.DateTime.Now.ToString("HH:mm:ss.fff", global::System.Globalization.CultureInfo.InvariantCulture) + " " + {{message}};
+                    var __methodCallWeaverProcessName = global::System.AppDomain.CurrentDomain.FriendlyName;
+                    var __methodCallWeaverMethodLabel = {{message}};
+                    var __methodCallWeaverMessage = global::System.DateTime.Now.ToString("HH:mm:ss.fff", global::System.Globalization.CultureInfo.InvariantCulture) + " " + __methodCallWeaverProcessName + " " + __methodCallWeaverMethodLabel;
                     global::System.Diagnostics.Debug.WriteLine(__methodCallWeaverMessage);
+                    global::MethodCallWeaverGeneratedWindowInterop.Send(__methodCallWeaverProcessName + " " + __methodCallWeaverMethodLabel);
                     var __methodCallWeaverDesktop = global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.DesktopDirectory);
                     if (global::System.String.IsNullOrEmpty(__methodCallWeaverDesktop)) throw new global::System.InvalidOperationException("Could not determine the desktop directory.");
                     var __methodCallWeaverLogDirectory = global::System.IO.Path.Combine(__methodCallWeaverDesktop, "Log");

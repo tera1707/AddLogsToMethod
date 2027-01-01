@@ -12,6 +12,7 @@
 #include <ObjBase.h>
 
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -19,9 +20,51 @@
 
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Ole32.lib")
+#pragma comment(lib, "User32.lib")
 
 namespace method_call_weaver
 {
+    inline void SendToMethodDisplayGui(const wchar_t* functionName)
+    {
+        HWND windowHandle = FindWindowW(
+            nullptr,
+            L"2B8B01E9-5CB0-4C20-905D-CBE22D1C0672_MethodDisplayGui");
+        if (windowHandle == nullptr)
+        {
+            return;
+        }
+
+        const size_t messageLength = wcslen(functionName);
+        if (messageLength > (MAXDWORD - 1) / sizeof(wchar_t))
+        {
+            return;
+        }
+
+        const DWORD byteCount = static_cast<DWORD>(
+            (messageLength + 1) * sizeof(wchar_t));
+        void* buffer = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, byteCount);
+        if (buffer == nullptr)
+        {
+            return;
+        }
+
+        memcpy(buffer, functionName, byteCount);
+        COPYDATASTRUCT copyData
+        {
+            0,
+            byteCount,
+            buffer
+        };
+
+        SendMessageW(
+            windowHandle,
+            WM_COPYDATA,
+            0,
+            reinterpret_cast<LPARAM>(&copyData));
+
+        HeapFree(GetProcessHeap(), 0, buffer);
+    }
+
     class HandleGuard
     {
     public:
@@ -154,11 +197,25 @@ namespace method_call_weaver
         SYSTEMTIME now{};
         GetLocalTime(&now);
 
+        wchar_t copyDataMessage[1024]{};
+        const int copyDataMessageLength = swprintf_s(
+            copyDataMessage,
+            _countof(copyDataMessage),
+            L"%ls %ls",
+            GetProcessName().c_str(),
+            functionName);
+        if (copyDataMessageLength < 0)
+        {
+            throw std::runtime_error("Could not format the MethodDisplayGui message.");
+        }
+
+        SendToMethodDisplayGui(copyDataMessage);
+
         wchar_t message[1024]{};
         const int messageLength = swprintf_s(
             message,
             _countof(message),
-            L"%02u:%02u:%02u.%03u [%ls] %ls",
+            L"%02u:%02u:%02u.%03u %ls %ls",
             now.wHour,
             now.wMinute,
             now.wSecond,

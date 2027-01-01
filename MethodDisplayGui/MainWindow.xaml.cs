@@ -1,8 +1,11 @@
 ﻿using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
@@ -12,6 +15,8 @@ namespace MethodDisplayGui
 {
     public partial class MainWindow : Window
     {
+        private const double GridSpacing = 20;
+        private const double GridPointSize = 3;
         private readonly RectangleStore _rectangleStore = new();
         private readonly List<RegisteredRectangle> _registeredRectangles = new();
         private Rectangle? _dragPreview;
@@ -20,16 +25,86 @@ namespace MethodDisplayGui
         private readonly string[] _glowNames = ["AAA", "BBB", "CCC"];
         private int _glowIndex;
         private DispatcherTimer? _glowTimer;
+        private Process? _logWatcherProcess;
 
         public MainWindow()
         {
             InitializeComponent();
             Loaded += MainWindow_Loaded;
             Closed += MainWindow_Closed;
+            SourceInitialized += MainWindow_SourceInitialized;
+        }
+
+        private void MainWindow_SourceInitialized(object? sender, EventArgs e)
+        {
+            var windowHandle = new WindowInteropHelper(this).Handle;
+            var source = HwndSource.FromHwnd(windowHandle);
+            source?.AddHook(WndProc);
+        }
+
+        private IntPtr WndProc(
+            IntPtr hwnd,
+            int message,
+            IntPtr wParam,
+            IntPtr lParam,
+            ref bool handled)
+        {
+            const int WmCopyData = 0x004A;
+
+            if (message != WmCopyData)
+            {
+                return IntPtr.Zero;
+            }
+
+            try
+            {
+                var copyData = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
+                if (copyData.lpData == IntPtr.Zero || copyData.cbData == 0)
+                {
+                    handled = true;
+                    return IntPtr.Zero;
+                }
+
+                var rectangleName = Marshal.PtrToStringUni(
+                    copyData.lpData,
+                    checked((int)copyData.cbData / sizeof(char)));
+
+                rectangleName = rectangleName?.TrimEnd('\0');
+                if (!string.IsNullOrEmpty(rectangleName))
+                {
+                    Dispatcher.Invoke(() => GlowRectangle(rectangleName));
+                }
+
+                handled = true;
+            }
+            catch (Exception ex)
+            {
+                Dispatcher.BeginInvoke(() =>
+                    MessageBox.Show(
+                        this,
+                        $"WM_COPYDATAの受信に失敗しました。\n{ex.Message}",
+                        "ウィンドウメッセージエラー",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Error));
+                handled = true;
+            }
+
+            return IntPtr.Zero;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct COPYDATASTRUCT
+        {
+            public nuint dwData;
+            public uint cbData;
+            public nint lpData;
         }
 
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
+            DrawGridPoints();
+            StartLogWatcher();
+
             try
             {
                 foreach (var rectangleData in _rectangleStore.Load())
@@ -52,7 +127,7 @@ namespace MethodDisplayGui
                 Interval = TimeSpan.FromMilliseconds(250)
             };
             _glowTimer.Tick += GlowTimer_Tick;
-            _glowTimer.Start();
+            //_glowTimer.Start();
 
             GlowRectangle(_glowNames[_glowIndex]);
         }
@@ -70,6 +145,56 @@ namespace MethodDisplayGui
                 _glowTimer.Stop();
                 _glowTimer.Tick -= GlowTimer_Tick;
             }
+
+            if (_logWatcherProcess != null)
+            {
+                try
+                {
+                    if (!_logWatcherProcess.HasExited)
+                    {
+                        _logWatcherProcess.CloseMainWindow();
+                        if (!_logWatcherProcess.WaitForExit(1000))
+                        {
+                            _logWatcherProcess.Kill();
+                            _logWatcherProcess.WaitForExit();
+                        }
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                finally
+                {
+                    _logWatcherProcess.Dispose();
+                    _logWatcherProcess = null;
+                }
+            }
+        }
+
+        private void StartLogWatcher()
+        {
+            var desktop = Environment.GetFolderPath(
+                Environment.SpecialFolder.DesktopDirectory);
+            var logDirectory = System.IO.Path.Combine(desktop, "Log");
+            Directory.CreateDirectory(logDirectory);
+
+            var logFile = System.IO.Path.Combine(logDirectory, "MethodExecuteLog.log");
+            if (!File.Exists(logFile))
+            {
+                File.WriteAllText(logFile, string.Empty);
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                WorkingDirectory = logDirectory,
+                UseShellExecute = true
+            };
+            startInfo.ArgumentList.Add("-NoExit");
+            startInfo.ArgumentList.Add("-Command");
+            startInfo.ArgumentList.Add("Get-Content -LiteralPath .\\MethodExecuteLog.log -Wait");
+
+            _logWatcherProcess = Process.Start(startInfo);
         }
 
         private void DrawingCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -79,7 +204,7 @@ namespace MethodDisplayGui
                 return;
             }
 
-            _dragStart = ClampToCanvas(e.GetPosition(DrawingCanvas));
+            _dragStart = SnapToGrid(ClampToCanvas(e.GetPosition(DrawingCanvas)));
             _isDragging = true;
 
             _dragPreview = new Rectangle
@@ -105,7 +230,9 @@ namespace MethodDisplayGui
                 return;
             }
 
-            UpdateDragPreview(ClampToCanvas(e.GetPosition(DrawingCanvas)));
+            var currentPoint = SnapToGrid(
+                ClampToCanvas(e.GetPosition(DrawingCanvas)));
+            UpdateDragPreview(currentPoint);
         }
 
         private void DrawingCanvas_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -123,7 +250,7 @@ namespace MethodDisplayGui
                 return;
             }
 
-            var endPoint = ClampToCanvas(e.GetPosition(DrawingCanvas));
+            var endPoint = SnapToGrid(ClampToCanvas(e.GetPosition(DrawingCanvas)));
             UpdateDragPreview(endPoint);
 
             var previewLeft = Canvas.GetLeft(_dragPreview);
@@ -190,6 +317,63 @@ namespace MethodDisplayGui
             var x = Math.Max(0, Math.Min(DrawingCanvas.ActualWidth, point.X));
             var y = Math.Max(0, Math.Min(DrawingCanvas.ActualHeight, point.Y));
             return new Point(x, y);
+        }
+
+        private Point SnapToGrid(Point point)
+        {
+            var x = Math.Round(point.X / GridSpacing, MidpointRounding.AwayFromZero)
+                    * GridSpacing;
+            var y = Math.Round(point.Y / GridSpacing, MidpointRounding.AwayFromZero)
+                    * GridSpacing;
+            return new Point(
+                Math.Max(0, Math.Min(DrawingCanvas.ActualWidth, x)),
+                Math.Max(0, Math.Min(DrawingCanvas.ActualHeight, y)));
+        }
+
+        private void DrawingCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            DrawGridPoints();
+        }
+
+        private void DrawGridPoints()
+        {
+            var gridPoints = DrawingCanvas.Children
+                .OfType<Ellipse>()
+                .Where(point => Equals(point.Tag, "GridPoint"))
+                .ToList();
+
+            foreach (var gridPoint in gridPoints)
+            {
+                DrawingCanvas.Children.Remove(gridPoint);
+            }
+
+            if (DrawingCanvas.ActualWidth <= 0 || DrawingCanvas.ActualHeight <= 0)
+            {
+                return;
+            }
+
+            for (var x = 0d; x <= DrawingCanvas.ActualWidth; x += GridSpacing)
+            {
+                for (var y = 0d; y <= DrawingCanvas.ActualHeight; y += GridSpacing)
+                {
+                    var gridPoint = new Ellipse
+                    {
+                        Width = GridPointSize,
+                        Height = GridPointSize,
+                        Fill = Brushes.Gray,
+                        IsHitTestVisible = false,
+                        Tag = "GridPoint"
+                    };
+
+                    Canvas.SetLeft(
+                        gridPoint,
+                        x - GridPointSize / 2);
+                    Canvas.SetTop(
+                        gridPoint,
+                        y - GridPointSize / 2);
+                    DrawingCanvas.Children.Insert(0, gridPoint);
+                }
+            }
         }
 
         private void UpdateDragPreview(Point currentPoint)
@@ -291,7 +475,9 @@ namespace MethodDisplayGui
         public void GlowRectangle(string name)
         {
             var matches = _registeredRectangles
-                .Where(item => string.Equals(item.Name, name, StringComparison.Ordinal))
+                .Where(item =>
+                    !string.IsNullOrEmpty(item.Name) &&
+                    name.Contains(item.Name, StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
             foreach (var item in matches)

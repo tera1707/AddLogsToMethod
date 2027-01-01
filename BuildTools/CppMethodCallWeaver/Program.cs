@@ -510,7 +510,7 @@ internal static class Program
                 ? qualType.GetString()
                 : null;
             var labelParts = scopes.Append(functionName);
-            var label = $"{Path.GetFileName(sourcePath)}: {string.Join("::", labelParts)}";
+            var label = $"{Path.GetFileName(sourcePath)} {string.Join("::", labelParts)}";
             if (!string.IsNullOrWhiteSpace(signature))
             {
                 label += " " + signature;
